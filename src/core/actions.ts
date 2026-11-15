@@ -2,6 +2,7 @@
 // 不正な操作（2日以上前のチェック、休養日のチェックなど）はここで必ず弾く。
 import { normalizeLook, type BuildingLook } from './buildingLook';
 import { EVENTS, seasonKey, seasonOf, type EventKind } from './seasons';
+import { GIFTS, residentName, RESIDENT_NAME_MAX, type GiftKind } from './social';
 import { cellKey, currentTerrain, isValidCell, TERRAIN, TERRAIN_HARD_MAX_LOG, TERRAIN_MAX_LOG, type TerrainKind } from './terrain';
 import { addDays, gameDateFromLocal, isGameDate, maxDate, weekStart, type GameDate } from './date';
 import { frequencyOn, hasMinimum, isActive, isAssignmentGoalOn, isCheckable, textOn, upsertTimed } from './goals';
@@ -44,6 +45,12 @@ export type Action =
   | { type: 'holdEvent'; id: string; kind: EventKind }
   /** 1マスに地形を置く（kind が null なら消す） */
   | { type: 'paintTerrain'; x: number; y: number; kind: TerrainKind | null }
+  /** 住民に話しかける（その日はじめてのときだけ記録。好感度 +1） */
+  | { type: 'talkResident'; resident: number }
+  /** 住民に贈り物をあげる（1人に1日1回） */
+  | { type: 'giveGift'; id: string; resident: number; kind: GiftKind }
+  /** 住民の名前を変える（空なら自動の名前に戻す） */
+  | { type: 'renameResident'; resident: number; name: string }
   | { type: 'setDayStartHour'; hour: number }
   | { type: 'markSummarySeen'; upTo: GameDate }
   | { type: 'markBackup' }
@@ -182,6 +189,9 @@ export function acceptsAssignments(goal: Goal, today: GameDate): boolean {
   const last = planned[planned.length - 1];
   return last !== undefined && last.value.kind === 'assignments' && isActive(goal, last.from);
 }
+
+/** 住民の番号として正しいか（歩いて見える住民の上限まで） */
+const validResident = (r: number) => Number.isInteger(r) && r >= 0 && r < R.MAX_WALKING_RESIDENTS;
 
 function apply(save: SaveData, action: Action, today: GameDate): ActionResult {
   const goalById = (id: string) => save.goals.find(g => g.id === id);
@@ -376,6 +386,39 @@ function apply(save: SaveData, action: Action, today: GameDate): ActionResult {
         if (sim.coins < cost) return fail(`コインが足りません（あと${cost - sim.coins}枚）`);
       }
       return { ok: true, save: { ...save, terrainLog: [...save.terrainLog, { date: today, x: action.x, y: action.y, kind: action.kind }] } };
+    }
+
+    case 'talkResident': {
+      if (!validResident(action.resident)) return fail('その住民はいません');
+      const talked = save.talks[today] ?? [];
+      if (talked.includes(action.resident)) return fail('今日はもう話しかけました');
+      return { ok: true, save: { ...save, talks: { ...save.talks, [today]: [...talked, action.resident] } } };
+    }
+
+    case 'giveGift': {
+      const def = GIFTS[action.kind];
+      if (!def) return fail('その贈り物はありません');
+      if (!validResident(action.resident)) return fail('その住民はいません');
+      if (save.gifts.some(g => g.id === action.id)) return fail('同じIDの贈り物がすでにあります');
+      if (save.gifts.some(g => g.date === today && g.resident === action.resident)) return fail('この住民には今日もう贈り物をしました（また明日）');
+      const sim = simulate(save, today);
+      if (sim.coins < def.coins) return fail(`コインが足りません（あと${def.coins - sim.coins}枚）`);
+      const name = residentName(save.residentNames, action.resident);
+      return {
+        ok: true,
+        save: { ...save, gifts: [...save.gifts, { id: action.id, date: today, resident: action.resident, kind: action.kind }] },
+        note: `${name}に${def.label}をあげました`,
+      };
+    }
+
+    case 'renameResident': {
+      if (!validResident(action.resident)) return fail('その住民はいません');
+      const name = action.name.trim();
+      if ([...name].length > RESIDENT_NAME_MAX) return fail(`名前は${RESIDENT_NAME_MAX}文字以内にしてください`);
+      const names = { ...save.residentNames };
+      if (name) names[String(action.resident)] = name;
+      else delete names[String(action.resident)];
+      return { ok: true, save: { ...save, residentNames: names } };
     }
 
     case 'holdEvent': {

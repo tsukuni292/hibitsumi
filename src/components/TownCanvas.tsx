@@ -19,6 +19,8 @@ interface Props {
   zoom: number;
   /** 住民をタップしたとき（住民の番号と、起きたこと） */
   onResidentTap?: (index: number, result: 'react' | SpecialKind) => void;
+  /** 今日のお願いをしている住民（頭の上に「！」を出す） */
+  requester?: number | null;
   /** 季節・時間帯・天気の見た目 */
   ambience: Ambience;
   /** 地形を置くモード：タップしたマス */
@@ -61,12 +63,12 @@ function drawMark(ctx: CanvasRenderingContext2D, cx: number, bottom: number, kin
 
 
 
-export function TownCanvas({ layout, morale, residents, selectedKey, onSelect, zoom, onResidentTap, onPlaceTap, onTileTap, ambience }: Props) {
+export function TownCanvas({ layout, morale, residents, selectedKey, onSelect, zoom, onResidentTap, onPlaceTap, onTileTap, ambience, requester = null }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   // 描画ループから最新の props を読むための参照
-  const live = useRef({ layout, morale, residents, selectedKey, zoom, ambience });
-  live.current = { layout, morale, residents, selectedKey, zoom, ambience };
+  const live = useRef({ layout, morale, residents, selectedKey, zoom, ambience, requester });
+  live.current = { layout, morale, residents, selectedKey, zoom, ambience, requester };
   const cam = useRef({ x: 0, y: 0, centered: false });
   const view = useRef({ cssW: 1, cssH: 1, dpr: 1 });
   const onSelectRef = useRef(onSelect);
@@ -223,7 +225,8 @@ export function TownCanvas({ layout, morale, residents, selectedKey, onSelect, z
           ctx.drawImage(sp, pose.x, pose.y);
         }
         ctx.restore();
-        const mark = walkerMark(w);
+        // お願いをしている住民は、ほかの反応がないとき「！」を出す
+        const mark = walkerMark(w) ?? (i === live.current.requester ? { kind: 'bang' as const, color: '#cc9b40' } : null);
         const markBottom = pose.lie ? pose.y + RESIDENT_H - RESIDENT_W - 2 : pose.y - 2;
         if (mark) drawMark(ctx, pose.x + RESIDENT_W / 2, markBottom, mark.kind, mark.color);
       }

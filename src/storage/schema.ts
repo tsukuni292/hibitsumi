@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { isGameDate } from '../core/date';
 import { MINI_KINDS, PART_OPTIONS } from '../core/buildingLook';
+import { RESIDENT_NAME_MAX } from '../core/social';
 import { TERRAIN_COLS, TERRAIN_HARD_MAX_LOG, TERRAIN_MAX_ROWS } from '../core/terrain';
 import { BUILDING_NAME_MAX, DIARY_MAX_IDEAL_CHARS, PLACE_MAX_BLOCKS, PLACE_MAX_COL } from '../core/rules';
 import { SCHEMA_VERSION, type SaveData } from '../core/types';
@@ -90,9 +91,9 @@ const facility = z.object({
 
 const unique = <T>(list: T[], key: (t: T) => string) => new Set(list.map(key)).size === list.length;
 
-const saveSchemaV9 = z
+const saveSchemaV10 = z
   .object({
-    schemaVersion: z.literal(9),
+    schemaVersion: z.literal(10),
     startDate: gameDate,
     dayStartHour: z.number().int().min(0).max(6),
     lastSeenDate: gameDate,
@@ -104,6 +105,10 @@ const saveSchemaV9 = z
     weeklyAssignments: z.array(weeklyAssignment),
     facilities: z.array(facility),
     taxFrom: gameDate,
+    residentNames: z.record(z.string().regex(/^\d+$/), z.string().min(1).max(RESIDENT_NAME_MAX * 2)),
+    talks: z.record(gameDate, z.array(z.number().int().min(0).max(999))),
+    gifts: z.array(z.object({ id: z.string().min(1), date: gameDate, resident: z.number().int().min(0).max(999), kind: z.enum(['letter', 'tea', 'sweets', 'flowers']) })),
+    socialFrom: gameDate,
     terrainLog: z.array(z.object({
       date: gameDate,
       x: z.number().int().min(0).max(TERRAIN_COLS - 1),
@@ -123,10 +128,11 @@ const saveSchemaV9 = z
   .refine(s => unique(s.facilities, f => f.id), { message: '施設のIDが重複しています' })
   .refine(s => unique(s.assignments, a => a.id), { message: '課題のIDが重複しています' })
   .refine(s => unique(s.weeklyAssignments, w => w.id), { message: '毎週の課題のIDが重複しています' })
-  .refine(s => unique(s.events, e => e.id), { message: '行事のIDが重複しています' });
+  .refine(s => unique(s.events, e => e.id), { message: '行事のIDが重複しています' })
+  .refine(s => unique(s.gifts, g => g.id), { message: '贈り物のIDが重複しています' });
 
 // 型と zod の定義がずれたらコンパイルエラーになるようにする
-export const saveSchema: z.ZodType<SaveData> = saveSchemaV9;
+export const saveSchema: z.ZodType<SaveData> = saveSchemaV10;
 
 /**
  * 移行処理。MIGRATIONS[n] はバージョン n → n+1 の変換。
@@ -158,6 +164,8 @@ const MIGRATIONS: Record<number, (data: Record<string, unknown>) => Record<strin
   7: data => ({ ...data, schemaVersion: 8, events: [] }),
   // v8 → v9：地形を置く
   8: data => ({ ...data, schemaVersion: 9, terrainLog: [] }),
+  // v9 → v10：住民との交流。お願いのお礼は最後に開いた日から
+  9: data => ({ ...data, schemaVersion: 10, residentNames: {}, talks: {}, gifts: [], socialFrom: data.lastSeenDate }),
 };
 
 export type ParseResult =

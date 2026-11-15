@@ -21,7 +21,8 @@ import { addDays, diffDays } from '../core/date';
 import { timeOfDay, type Ambience } from '../render/ambience';
 import { currentTerrain, FARM_TAX_MAX, FARM_TILES_PER_TAX, isFarm, TERRAIN, TERRAIN_ORDER, type TerrainKind } from '../core/terrain';
 import { terrainSprite } from '../render/terrainSprites';
-import { PERSONALITY_LABEL, personalityOf, SPECIALS } from '../render/walkers';
+import { SPECIALS } from '../render/walkers';
+import { ResidentPanel } from './ResidentViews';
 import { groundTier } from '../render/townLayout';
 
 interface Props {
@@ -117,7 +118,13 @@ export function TownScreen({ save, sim, today, stage, dispatch, newId }: Props) 
             setQuoteCount(c => (c === null ? 0 : c + 1));
             setTapped(i);
             setSpecial(result === 'react' ? null : SPECIALS[result].label);
+            setSelected(null);
+            setShopOpen(false);
+            setEventOpen(false);
+            // その日はじめて話しかけたときだけ記録する（好感度 +1）
+            if (!(save.talks[today] ?? []).includes(i)) dispatch({ type: 'talkResident', resident: i });
           }}
+          requester={sim.request && !sim.request.done ? sim.request.resident : null}
           onTileTap={painting ? (tx, ty) => { dispatch({ type: 'paintTerrain', x: tx, y: ty, kind: brush }); } : undefined}
           onPlaceTap={arranging ? (ax, ay, hitKey) => {
             const r = arrangeTap(layout, mover, ax, ay, hitKey);
@@ -137,11 +144,7 @@ export function TownScreen({ save, sim, today, stage, dispatch, newId }: Props) 
           <p className="quote-text">「{quote.text}」</p>
           <p className="quote-meaning">{quote.meaning}</p>
           <p className="quote-source">— {formatSource(quote)}</p>
-          {tapped !== null && (
-            <p className="hint">
-              {special ? <strong>{PERSONALITY_LABEL[personalityOf(tapped)]}な住民の「{special}」！</strong> : `（${PERSONALITY_LABEL[personalityOf(tapped)]}な住民。続けて何回もタップすると…？）`}
-            </p>
-          )}
+          <p className="hint">続けて何回もタップすると…？</p>
           {quote.note && (
             <details className="quote-note">
               <summary>原文・補足</summary>
@@ -207,6 +210,9 @@ export function TownScreen({ save, sim, today, stage, dispatch, newId }: Props) 
       </div>
       )}
 
+      {tapped !== null && !arranging && !painting && !shopOpen && !eventOpen && !selGoal && !selFacility && (
+        <ResidentPanel save={save} sim={sim} today={today} index={tapped} special={special} dispatch={dispatch} newId={newId} />
+      )}
       {shopOpen && <FacilityShop sim={sim} dispatch={dispatch} newId={newId} />}
       {eventOpen && <EventPanel sim={sim} today={today} dispatch={dispatch} newId={newId} />}
       <EventBanner sim={sim} today={today} />

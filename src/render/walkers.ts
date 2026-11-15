@@ -3,13 +3,8 @@
 import type { Mood } from '../core/rules';
 import { TILE } from './townLayout';
 
-export type Personality = 'cheerful' | 'shy' | 'lonely' | 'calm';
-export const PERSONALITY_LABEL: Record<Personality, string> = { cheerful: '陽気', shy: 'てれや', lonely: 'さみしがり', calm: 'のんびり' };
-
-/** 住民ごとに決まった性格 */
-export function personalityOf(index: number): Personality {
-  return (['cheerful', 'shy', 'lonely', 'calm'] as const)[(index * 7 + 3) % 4]!;
-}
+import { personalityOf, type Personality } from '../core/social';
+export { PERSONALITY_LABEL, personalityOf, type Personality } from '../core/social';
 
 /** 1回タップしたときの反応（やる気で決まる） */
 export type Reaction = 'hop' | 'nod' | 'sigh';

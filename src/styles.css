@@ -284,3 +284,19 @@ details summary { cursor: pointer; }
 .terrain-chip { display: flex; align-items: center; gap: 4px; border: 2px solid var(--ink); border-radius: 8px; background: #fff; padding: 4px 6px; font: inherit; font-size: .8rem; line-height: 1.2; text-align: left; min-height: 44px; }
 .terrain-chip.on { background: #f2cf6b; }
 .terrain-chip small { font-size: .7rem; }
+
+/* 住民との交流 */
+.request-card { display: flex; gap: 10px; align-items: center; border: 2px solid var(--ink); border-radius: 12px; padding: 8px 12px; background: #fff8e6; margin-bottom: 10px; }
+.request-card.done { background: #e9f5d9; }
+.request-head { font-weight: 700; }
+.request-text { margin: 2px 0; }
+.resident-panel .panel-head { justify-content: flex-start; gap: 10px; }
+.resident-title { display: grid; gap: 2px; }
+.resident-title h2 { margin: 0; }
+.hearts { color: #ee7b78; font-size: 1.05rem; }
+.hearts-off { color: #c6bdb1; }
+.gift-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.treasure-title { margin: 8px 0 4px; font-size: .95rem; }
+.treasures { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; }
+.treasures li { border: 2px solid var(--ink); border-radius: 8px; padding: 2px 8px; background: #fffaf0; font-size: .85rem; }
+.treasures li.locked { color: #978d88; border-style: dashed; }

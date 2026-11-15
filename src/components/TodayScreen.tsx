@@ -10,6 +10,7 @@ import { formatDate, formatShort } from '../app/format';
 import { AssignmentSection } from './AssignmentSection';
 import { DiaryEditor } from './DiaryEditor';
 import { TodoSection } from './TodoSection';
+import { RequestCard } from './ResidentViews';
 
 interface Props {
   save: SaveData;
@@ -39,6 +40,8 @@ export function TodayScreen({ save, sim, today, dispatch, newId, onGoSettings }:
   return (
     <div className="screen">
       <h1 className="screen-title">{formatDate(today)}</h1>
+
+      <RequestCard save={save} sim={sim} />
 
       {needBackup && (
         <div className="banner">

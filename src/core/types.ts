@@ -2,8 +2,9 @@ import type { BuildingLook } from './buildingLook';
 import type { GameDate } from './date';
 import type { EventKind } from './seasons';
 import type { TerrainEntry } from './terrain';
+import type { GiftKind } from './social';
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 export type CheckLevel = 'min' | 'ideal';
 
@@ -104,6 +105,14 @@ export interface SeasonEvent {
   date: GameDate;
 }
 
+export interface GiftRecord {
+  id: string;
+  date: GameDate;
+  /** 住民の番号 */
+  resident: number;
+  kind: GiftKind;
+}
+
 export type FacilityKind = 'bench' | 'sakura' | 'stall' | 'teahouse' | 'bathhouse' | 'shrine';
 
 export interface FacilityPurchase {
@@ -136,6 +145,14 @@ export interface SaveData {
   events: SeasonEvent[];
   /** 地形を置いた・消した記録（実行順）。費用と田畑の税収を日ごとに計算するため、地図ではなく記録で持つ */
   terrainLog: TerrainEntry[];
+  /** 住民の名前を変えたもの（キーは住民の番号） */
+  residentNames: Record<string, string>;
+  /** その日にはじめて話しかけた住民の番号（好感度用） */
+  talks: Record<GameDate, number[]>;
+  /** 住民にあげた贈り物 */
+  gifts: GiftRecord[];
+  /** この日からお願いのお礼を数える（機能を入れた日。過去の分をまとめて受け取らないように） */
+  socialFrom: GameDate;
   restDays: GameDate[];
   /** 実行した順に並ぶ */
   upgrades: Upgrade[];

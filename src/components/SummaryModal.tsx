@@ -46,6 +46,12 @@ export function SummaryModal({ summary, save, imminent, onClose }: Props) {
               <dd>+{summary.tax}（人口 {last.population}人）</dd>
             </>
           )}
+          {summary.requestsDone > 0 && (
+            <>
+              <dt>お願い</dt>
+              <dd>{summary.requestsDone}件かなえました（お礼はコインに含む）</dd>
+            </>
+          )}
           {summary.movedOut !== 0 && (
             <>
               <dt>住民</dt>

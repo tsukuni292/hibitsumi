@@ -44,6 +44,11 @@ export function save(goals: Goal[], patch: Partial<SaveData> = {}): SaveData {
     placements: {},
     events: [],
     terrainLog: [],
+    residentNames: {},
+    talks: {},
+    gifts: [],
+    // お願いのお礼は、それを確かめるテストだけで有効にする
+    socialFrom: '9999-12-31',
     // 税収・引っ越しは、それを確かめるテストだけで有効にする（ほかのテストのコイン計算を変えないため）
     taxFrom: '9999-12-31',
     facilities: [],

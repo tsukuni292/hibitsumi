@@ -5,6 +5,9 @@ import { frequencyOn, idealCharsOn, isActive, isAssignmentGoalOn, isCheckable, i
 import * as R from './rules';
 import { EVENTS, eventActiveOn, seasonOf as seasonOfDate, HANAMI_MORALE, MATSURI_TAX_FACTOR, MOCHITSUKI_MORALE, seasonKey, SHUKAKU_IDEAL_BONUS } from './seasons';
 import { applyTerrain, FARM_TAX_MAX, FARM_TILES_PER_TAX, isFarm, isValidCell, TERRAIN, type TerrainKind } from './terrain';
+import {
+  AFFINITY_MAX, giftAffinity, GIFTS, REQUEST_AFFINITY, REQUEST_COINS, requestFor, TALK_AFFINITY, type DailyRequest, type RequestKind,
+} from './social';
 import type { Assignment, CheckLevel, FacilityKind, FacilityPurchase, Goal, SaveData, SeasonEvent } from './types';
 
 export type DayKind =
@@ -51,6 +54,8 @@ export interface DayResult {
   tax: number;
   /** その日に引っ越していった（+）・戻ってきた（-）住民 */
   movedOut: number;
+  /** お願いをかなえたか（お願いがなかった日は null） */
+  requestDone: boolean | null;
 }
 
 /** none＝神社なし、tomorrow＝建てたばかりで明日から、ready＝使える、recharging＝使ったあとの休み中 */
@@ -109,6 +114,10 @@ export interface SimResult {
   events: SeasonEvent[];
   /** 田んぼ・畑による税収の上乗せ（昨日までに置いた分） */
   farmTax: number;
+  /** 住民ごとの好感度（キーは住民の番号） */
+  affinity: Record<number, number>;
+  /** 今日のお願いと、その進み具合 */
+  request: (DailyRequest & { progress: number; done: boolean }) | null;
 }
 
 export interface Population {
@@ -203,6 +212,11 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
   );
   const terrain = new Map<string, TerrainKind>();
   const farmTax = () => Math.min(FARM_TAX_MAX, Math.floor([...terrain.values()].filter(isFarm).length / FARM_TILES_PER_TAX));
+
+  // 住民との交流
+  const affinity: Record<number, number> = {};
+  const addAffinity = (r: number, n: number) => { affinity[r] = Math.min(AFFINITY_MAX, (affinity[r] ?? 0) + n); };
+  const giftsByDate = groupBy(save.gifts.filter(g => GIFTS[g.kind] !== undefined && g.date >= save.startDate && g.date <= today), g => g.date);
 
   const todosDone = groupBy(save.todos.filter(t => t.doneOn !== null), t => t.doneOn as GameDate);
   // 担当の目標が消えた課題（壊れたデータ）は数えない
@@ -304,6 +318,11 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
       spentCoins += def.coins;
       spentMorale += def.morale;
     }
+    // 住民への贈り物：費用と好感度
+    for (const g of giftsByDate.get(date) ?? []) {
+      spentCoins += GIFTS[g.kind].coins;
+      addAffinity(g.resident, giftAffinity(g.kind, g.resident));
+    }
     // 地形：置いたマスの費用（消すのは無料）
     for (const e of terrainByDate.get(date) ?? []) if (e.kind !== null) spentCoins += TERRAIN[e.kind].coins;
     // 季節の行事：費用と、その場で効く分（お花見・餅つきのやる気）
@@ -338,6 +357,40 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
   };
   const taxFor = (pop: number) => Math.floor(pop * R.TAX_PER_RESIDENT);
 
+  /**
+   * その日のお願い（その日の始まりの状態から決める）と、その日の記録でかなえたか。
+   * 休養日はお願いなし。かなえられないお願い（日記の目標がないのに日記など）は出さない
+   */
+  const requestOn = (date: GameDate, residents: number): (DailyRequest & { progress: number; done: boolean }) | null => {
+    if (rest.has(date)) return null;
+    const scheduled = goals.filter(g => isScheduledDaily(g, date));
+    const checkGoals = scheduled.filter(g => g.type === 'check');
+    const diaryGoal = scheduled.find(g => g.type === 'diary');
+    const openAssignment = assignments.some(a => {
+      const g = goalById.get(a.goalId);
+      return g !== undefined && isAssignmentGoalOn(g, date) && (a.doneOn === null || a.doneOn >= date) && a.due >= date && a.createdOn < date;
+    });
+    const applicable: Array<{ kind: RequestKind; target: number }> = [];
+    if (checkGoals.length >= 2) applicable.push({ kind: 'ideal', target: 2 });
+    if (scheduled.length >= 1) applicable.push({ kind: 'allDone', target: scheduled.length });
+    if (diaryGoal) applicable.push({ kind: 'diary', target: idealCharsOn(diaryGoal, date) });
+    applicable.push({ kind: 'todo', target: 2 });
+    if (openAssignment) applicable.push({ kind: 'assignment', target: 1 });
+    const req = requestFor(date, residents, applicable);
+    if (!req) return null;
+    let progress = 0;
+    if (req.kind === 'ideal') progress = scheduled.filter(g => checkOn(save, rest, g, date) === 'ideal').length;
+    if (req.kind === 'allDone') progress = scheduled.filter(g => checkOn(save, rest, g, date) !== null).length;
+    if (req.kind === 'diary') progress = R.diaryChars(save.diary[date] ?? '');
+    if (req.kind === 'todo') progress = (todosDone.get(date) ?? []).length;
+    if (req.kind === 'assignment') progress = assignmentsOn(date).onTimeCount;
+    return { ...req, progress, done: progress >= req.target };
+  };
+  /** 話しかけた住民の好感度 */
+  const applyTalks = (date: GameDate) => {
+    for (const r of new Set(save.talks[date] ?? [])) addAffinity(r, TALK_AFFINITY);
+  };
+
   const fadedSet = (date: GameDate): Set<string> =>
     new Set(goals.filter(g => isActive(g, date) && b(g.id).misses >= R.FADE_AFTER_MISSES).map(g => g.id));
 
@@ -348,6 +401,9 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
     const isRest = rest.has(date);
     const collapsed: string[] = [];
     const prot: string[] = [];
+
+    // お願いする住民は、その日の始まりに街を歩いている人の中から
+    const walkersAtStart = Math.min(R.MAX_WALKING_RESIDENTS, populationOf(grossPopulation(date), date >= save.taxFrom ? away : 0).total);
 
     // 0. 建設・施設（その日の始まりの状態で判定。今日の画面と同じく、やる気の消費は判定の前）
     const spent = applySpending(date);
@@ -372,6 +428,13 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
     // 課題の完了も「その日の活動」。期限内に完了すれば、担当の建物の連続未達は0に戻る
     if (asg.any) anyCheck = true;
     for (const goalId of asg.onTimeGoals) b(goalId).misses = 0;
+    // 住民：話しかけた好感度と、お願い（機能を入れた日から。かなえたらコインと好感度）
+    applyTalks(date);
+    const req = date >= save.socialFrom ? requestOn(date, walkersAtStart) : null;
+    if (req?.done) {
+      earned += REQUEST_COINS;
+      addAffinity(req.resident, REQUEST_AFFINITY);
+    }
     coins += earned;
 
     // 2. 日次判定
@@ -495,11 +558,13 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
       population,
       tax,
       movedOut,
+      requestDone: req ? req.done : null,
     });
   }
 
   // 今日（まだ確定していない）：コイン・建設・やる気の消費だけ反映し、達成による増減は明日
   let todayCoins = 0;
+  let requestToday: (DailyRequest & { progress: number; done: boolean }) | null = null;
   let anyToday = false;
   let todoRewardsLeft = R.TODO_DAILY_CAP;
   let assignmentRewardsLeft = R.ASSIGNMENT_DAILY_CAP;
@@ -512,6 +577,13 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
       }
     }
     todayCoins += todoCoinsOn(today);
+    applyTalks(today);
+    const walkersToday = Math.min(R.MAX_WALKING_RESIDENTS, populationOf(grossPopulation(today), today >= save.taxFrom ? away : 0).total);
+    requestToday = today >= save.socialFrom ? requestOn(today, walkersToday) : null;
+    if (requestToday?.done) {
+      todayCoins += REQUEST_COINS;
+      addAffinity(requestToday.resident, REQUEST_AFFINITY);
+    }
     todoRewardsLeft = Math.max(0, R.TODO_DAILY_CAP - (todosDone.get(today) ?? []).length);
     const asg = assignmentsOn(today);
     todayCoins += asg.coins;
@@ -553,6 +625,8 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
     population,
     taxToday: today >= save.taxFrom ? (taxFor(population.total) + farmTax()) * (effectOn('matsuri', today) ? MATSURI_TAX_FACTOR : 1) : 0,
     farmTax: farmTax(),
+    affinity,
+    request: requestToday,
     events: validEvents,
     activeToday,
   };
@@ -609,6 +683,8 @@ export interface PeriodSummary {
   tax: number;
   /** 期間中に引っ越していった（+）・戻ってきた（-）住民の合計 */
   movedOut: number;
+  /** かなえたお願いの数 */
+  requestsDone: number;
   newlyFaded: string[];
   recovered: string[];
   collapsed: string[];
@@ -643,6 +719,7 @@ export function summarizeSince(sim: SimResult, after: GameDate | null): PeriodSu
     coinsEarned: list.reduce((a, d) => a + d.coinsEarned, 0),
     tax: list.reduce((a, d) => a + d.tax, 0),
     movedOut: list.reduce((a, d) => a + d.movedOut, 0),
+    requestsDone: list.filter(d => d.requestDone === true).length,
     newlyFaded: faded,
     recovered,
     collapsed: unique(list.flatMap(d => d.collapsed)),
