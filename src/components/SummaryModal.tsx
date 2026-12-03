@@ -46,6 +46,26 @@ export function SummaryModal({ summary, save, imminent, onClose }: Props) {
               <dd>+{summary.tax}（人口 {last.population}人）</dd>
             </>
           )}
+          {summary.sickDays > 0 && (
+            <>
+              <dt>療養</dt>
+              <dd>{summary.sickDays}日（罰はありません）</dd>
+            </>
+          )}
+          {summary.bonus.visit > 0 && (
+            <>
+              <dt>お見舞い</dt>
+              <dd>住民がお見舞いに来てくれました（やる気 +{summary.bonus.visit}）</dd>
+            </>
+          )}
+          {summary.bonus.recovery + summary.bonus.streak > 0 && (
+            <>
+              <dt>ボーナス</dt>
+              <dd>
+                {[summary.bonus.recovery > 0 && `復興 +${summary.bonus.recovery}`, summary.bonus.streak > 0 && `続けた +${summary.bonus.streak}`].filter(Boolean).join('・')}
+              </dd>
+            </>
+          )}
           {summary.requestsDone > 0 && (
             <>
               <dt>お願い</dt>

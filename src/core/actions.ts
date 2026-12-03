@@ -17,6 +17,8 @@ export type Action =
   | { type: 'setCheck'; date: GameDate; goalId: string; level: CheckLevel | null }
   | { type: 'setDiary'; date: GameDate; text: string }
   | { type: 'declareRest' }
+  /** 療養日にする・やめる（今日から14日前まで） */
+  | { type: 'setSick'; date: GameDate; sick: boolean }
   | { type: 'cancelRest' }
   /** building が custom のときは look（名前と部品）が必要 */
   | { type: 'addGoal'; id: string; goalType?: GoalType; building: BuildingKind; look?: BuildingLook; text: GoalText; frequency: Frequency }
@@ -207,6 +209,7 @@ function apply(save: SaveData, action: Action, today: GameDate): ActionResult {
       if (date !== today && date !== yesterday) return fail('チェックを変更できるのは今日と前日だけです');
       if (date < save.startDate) return fail('開始日より前の日はチェックできません');
       if (save.restDays.includes(date)) return fail('休養日はチェックできません');
+      if (save.sickDays.includes(date)) return fail('療養日はチェックできません（療養日を取り消すとチェックできます）');
       const goal = goalById(goalId);
       if (!goal || !isCheckable(goal, date)) return fail('この日はこの目標の対象日ではありません');
       if (goal.type === 'diary') return fail('日記は書くと自動で達成になります');
@@ -233,8 +236,26 @@ function apply(save: SaveData, action: Action, today: GameDate): ActionResult {
       return { ok: true, save: { ...save, diary } };
     }
 
+    case 'setSick': {
+      const { date } = action;
+      if (!isGameDate(date) || date > today) return fail('その日は療養日にできません');
+      if (date < addDays(today, -R.SICK_RETRO_DAYS)) return fail(`療養日にできるのは${R.SICK_RETRO_DAYS}日前までです`);
+      if (date < save.startDate) return fail('開始日より前の日は療養日にできません');
+      const has = save.sickDays.includes(date);
+      if (!action.sick) {
+        if (!has) return fail('その日は療養日ではありません');
+        return { ok: true, save: { ...save, sickDays: save.sickDays.filter(d => d !== date) } };
+      }
+      if (has) return fail('その日はすでに療養日です');
+      if (save.restDays.includes(date)) return fail('休養日は療養日にできません（休養日を取り消してから）');
+      const recent = save.sickDays.filter(d => d > addDays(today, -30) && d <= today).length;
+      if (recent >= R.SICK_MAX_IN_30) return fail(`療養日は直近30日で${R.SICK_MAX_IN_30}日までです`);
+      return { ok: true, save: { ...save, sickDays: [...save.sickDays, date].sort() }, note: 'ゆっくり休んでください。住民も待っています' };
+    }
+
     case 'declareRest': {
       if (save.restDays.includes(today)) return fail('今日はすでに休養日です');
+      if (save.sickDays.includes(today)) return fail('今日は療養日です');
       if (validCheckCount(save, today) > 0) return fail('チェックが1つでもある日は休養日にできません');
       const ws = weekStart(today);
       const we = addDays(ws, 6);

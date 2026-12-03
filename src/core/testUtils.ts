@@ -53,6 +53,9 @@ export function save(goals: Goal[], patch: Partial<SaveData> = {}): SaveData {
     taxFrom: '9999-12-31',
     facilities: [],
     restDays: [],
+    sickDays: [],
+    // やる気の立て直しのルールは、それを確かめるテストだけで有効にする
+    moraleRulesFrom: '9999-12-31',
     upgrades: [],
     summarySeenDate: null,
     lastBackupDate: null,

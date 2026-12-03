@@ -61,7 +61,7 @@ export function buildNotificationPlan(save: SaveData, today: GameDate, now: Date
     const sim = simulate(day, date);
     const morale = Math.round(sim.morale);
     const moraleText = `住民のやる気 ${morale}（${MOOD_LABEL[moodForMorale(sim.morale)]}）`;
-    const rest = day.restDays.includes(date);
+    const rest = day.restDays.includes(date) || day.sickDays.includes(date);
     const goals = day.goals.filter(g => isActive(g, date));
     const scheduled = rest ? [] : goals.filter(g => isScheduledDaily(g, date));
     const unchecked = scheduled.filter(g => (g.type === 'diary' ? !day.diary[date]?.trim() : !day.checks[date]?.[g.id]));

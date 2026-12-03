@@ -4,7 +4,7 @@ import type { EventKind } from './seasons';
 import type { TerrainEntry } from './terrain';
 import type { GiftKind } from './social';
 
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 export type CheckLevel = 'min' | 'ideal';
 
@@ -154,6 +154,10 @@ export interface SaveData {
   /** この日からお願いのお礼を数える（機能を入れた日。過去の分をまとめて受け取らないように） */
   socialFrom: GameDate;
   restDays: GameDate[];
+  /** 療養日（体調不良で寝込んでいた日）。判定・罰なし。14日前までさかのぼって付けられる */
+  sickDays: GameDate[];
+  /** この日から、やる気の立て直しのルール（v0.15）を使う（それより前の計算を変えないため） */
+  moraleRulesFrom: GameDate;
   /** 実行した順に並ぶ */
   upgrades: Upgrade[];
   /** 朝のまとめを最後に確認した「確定済みの日」 */

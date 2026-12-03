@@ -300,3 +300,38 @@ details summary { cursor: pointer; }
 .treasures { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; padding: 0; margin: 0; }
 .treasures li { border: 2px solid var(--ink); border-radius: 8px; padding: 2px 8px; background: #fffaf0; font-size: .85rem; }
 .treasures li.locked { color: #978d88; border-style: dashed; }
+
+/* 記録：カレンダー */
+.calendar .card-head h2 { margin: 0; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+.cal-head { text-align: center; font-size: .75rem; font-weight: 700; color: #686072; }
+.cal-day { position: relative; aspect-ratio: 1; min-height: 38px; border: 2px solid transparent; border-radius: 8px; background: #fffaf0; font: inherit; padding: 2px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; cursor: pointer; }
+.cal-day.out { opacity: .35; cursor: default; }
+.cal-day.lv0 { background: #f3e5d3; }
+.cal-day.lv1 { background: #e2efcf; }
+.cal-day.lv2 { background: #c9e3a8; }
+.cal-day.lv3 { background: #aed585; }
+.cal-day.lv4 { background: #8cc56a; }
+.cal-day.sick { background: #fde1e8; }
+.cal-day.today { border-color: #cc9b40; }
+.cal-day.sel { border-color: var(--ink); }
+.cal-num { font-size: .8rem; font-weight: 700; }
+.cal-mark { font-size: .65rem; color: #8e3b3f; }
+.cal-diary { position: absolute; right: 3px; bottom: 1px; font-size: .7rem; }
+.cal-legend { margin-top: 6px; }
+.cal-chip { display: inline-block; padding: 0 4px; border-radius: 4px; background: #fffaf0; border: 1px solid #c6bdb1; font-size: .7rem; margin: 0 2px 0 6px; }
+.cal-chip.sick { background: #fde1e8; }
+.day-detail h2 { margin: 0 0 6px; }
+.day-facts { margin: 0 0 6px; padding-left: 1.2em; }
+.day-sub { margin: 8px 0 4px; font-size: .95rem; }
+.sick-card { background: #fdf0f3; }
+/* 入出金 */
+.seg { display: flex; gap: 4px; }
+.ledger-total { font-size: 1.05rem; margin: 6px 0; }
+.ledger-bar { display: flex; height: 14px; border: 2px solid var(--ink); border-radius: 7px; overflow: hidden; margin-bottom: 8px; }
+.ledger-bar span { display: block; height: 100%; }
+.ledger-table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+.ledger-table th { text-align: left; padding-top: 8px; font-size: .85rem; }
+.ledger-table td { padding: 2px 0; border-bottom: 1px dashed #e8e1d5; }
+.ledger-table .num { text-align: right; width: 4.5em; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; border: 1px solid var(--ink); }

@@ -3,7 +3,7 @@ import { acceptsAssignments, validCheckCount, type Action } from '../core/action
 import { addDays, dateRange, diffDays, weekStart, type GameDate } from '../core/date';
 import { buildingName } from '../core/defaults';
 import { describeFrequency, frequencyOn, hasMinimum, isActive, isCheckable, isWeeklyOn, textOn } from '../core/goals';
-import { COINS, REST_DAYS_PER_WEEK } from '../core/rules';
+import { COINS, REST_DAYS_PER_WEEK, SICK_MAX_IN_30, SICK_RETRO_DAYS } from '../core/rules';
 import { checkOn, isCollapseImminent, type SimResult } from '../core/simulate';
 import type { CheckLevel, Goal, SaveData } from '../core/types';
 import { formatDate, formatShort } from '../app/format';
@@ -24,6 +24,7 @@ interface Props {
 export function TodayScreen({ save, sim, today, dispatch, newId, onGoSettings }: Props) {
   const yesterday = addDays(today, -1);
   const isRest = save.restDays.includes(today);
+  const isSick = save.sickDays.includes(today);
   const hasChecksToday = validCheckCount(save, today) > 0;
   const ws = weekStart(today);
   const restUsed = save.restDays.filter(d => d >= ws && d <= addDays(ws, 6)).length;
@@ -42,6 +43,7 @@ export function TodayScreen({ save, sim, today, dispatch, newId, onGoSettings }:
       <h1 className="screen-title">{formatDate(today)}</h1>
 
       <RequestCard save={save} sim={sim} />
+      {sim.recoveringToday && !isSick && <div className="banner">病み上がりの期間です。今日はやる気が下がりません。できることから、ゆっくりどうぞ。</div>}
 
       {needBackup && (
         <div className="banner">
@@ -50,7 +52,13 @@ export function TodayScreen({ save, sim, today, dispatch, newId, onGoSettings }:
         </div>
       )}
 
-      {isRest ? (
+      {isSick ? (
+        <div className="rest-card sick-card">
+          <p>今日は<strong>療養日</strong>です。やる気・さびれ・課題の期限切れの罰はありません。しっかり休んで、元気になったら戻ってきてください。</p>
+          <p className="hint">治ったら療養日を取り消すと、今日の目標をチェックできます。療養が明けた日は住民がお見舞いに来てくれます。</p>
+          <button type="button" className="btn" onClick={() => dispatch({ type: 'setSick', date: today, sick: false })}>療養日を取り消す</button>
+        </div>
+      ) : isRest ? (
         <>
           <div className="rest-card">
             <p>今日は<strong>休養日</strong>です。達成度によるやる気やさびれは変わりません。ゆっくり休みましょう。</p>
@@ -86,7 +94,20 @@ export function TodayScreen({ save, sim, today, dispatch, newId, onGoSettings }:
           >
             今日を休養日にする
           </button>
+          <button
+            type="button"
+            className="btn ghost"
+            onClick={() => {
+              const warn = hasChecksToday ? '\n今日のチェックの判定（コイン）は無効になります。' : '';
+              if (window.confirm(`体調が悪いので、今日を療養日にしますか？\nやる気・さびれ・課題の期限切れの罰がなくなります（回数の制限は直近30日で${SICK_MAX_IN_30}日まで）。${warn}`)) {
+                dispatch({ type: 'setSick', date: today, sick: true });
+              }
+            }}
+          >
+            体調が悪い（療養日）
+          </button>
           <span className="hint">
+            寝込んでいた日は「記録」のカレンダーから{SICK_RETRO_DAYS}日前までさかのぼって療養日にできます。
             {restUsed >= REST_DAYS_PER_WEEK ? '今週の休養日は使いました' : hasChecksToday ? 'チェックがある日は休養日にできません' : `体調が悪い日などに（週${REST_DAYS_PER_WEEK}回まで）`}
           </span>
         </div>

@@ -75,6 +75,8 @@ export function createInitialSave(today: GameDate, newId: () => string, dayStart
     taxFrom: today,
     facilities: [],
     restDays: [],
+    sickDays: [],
+    moraleRulesFrom: today,
     upgrades: [],
     summarySeenDate: null,
     lastBackupDate: null,

@@ -91,9 +91,9 @@ const facility = z.object({
 
 const unique = <T>(list: T[], key: (t: T) => string) => new Set(list.map(key)).size === list.length;
 
-const saveSchemaV10 = z
+const saveSchemaV11 = z
   .object({
-    schemaVersion: z.literal(10),
+    schemaVersion: z.literal(11),
     startDate: gameDate,
     dayStartHour: z.number().int().min(0).max(6),
     lastSeenDate: gameDate,
@@ -118,6 +118,8 @@ const saveSchemaV10 = z
     events: z.array(z.object({ id: z.string().min(1), kind: z.enum(['hanami', 'matsuri', 'shukaku', 'mochitsuki']), date: gameDate })),
     placements: z.record(z.string().regex(/^(goal|fac|house):.+$/), placement),
     restDays: z.array(gameDate),
+    sickDays: z.array(gameDate),
+    moraleRulesFrom: gameDate,
     upgrades: z.array(z.object({ date: gameDate, goalId: z.string().min(1) })),
     summarySeenDate: gameDate.nullable(),
     lastBackupDate: gameDate.nullable(),
@@ -132,7 +134,7 @@ const saveSchemaV10 = z
   .refine(s => unique(s.gifts, g => g.id), { message: '贈り物のIDが重複しています' });
 
 // 型と zod の定義がずれたらコンパイルエラーになるようにする
-export const saveSchema: z.ZodType<SaveData> = saveSchemaV10;
+export const saveSchema: z.ZodType<SaveData> = saveSchemaV11;
 
 /**
  * 移行処理。MIGRATIONS[n] はバージョン n → n+1 の変換。
@@ -166,6 +168,8 @@ const MIGRATIONS: Record<number, (data: Record<string, unknown>) => Record<strin
   8: data => ({ ...data, schemaVersion: 9, terrainLog: [] }),
   // v9 → v10：住民との交流。お願いのお礼は最後に開いた日から
   9: data => ({ ...data, schemaVersion: 10, residentNames: {}, talks: {}, gifts: [], socialFrom: data.lastSeenDate }),
+  // v10 → v11：療養日と、やる気の立て直しのルール（最後に開いた日から。過去の計算は変えない）
+  10: data => ({ ...data, schemaVersion: 11, sickDays: [], moraleRulesFrom: data.lastSeenDate }),
 };
 
 export type ParseResult =
@@ -203,5 +207,6 @@ function normalize(s: SaveData): SaveData {
     ...s,
     goals: s.goals.map(g => ({ ...g, text: byFrom(g.text), frequency: byFrom(g.frequency) })),
     restDays: [...new Set(s.restDays)].sort(),
+    sickDays: [...new Set(s.sickDays)].sort(),
   };
 }

@@ -6,7 +6,7 @@ import { isActive } from './core/goals';
 import { stageForLevels } from './core/rules';
 import { isCollapseImminent, summarizeSince } from './core/simulate';
 import { importJson } from './storage/db';
-import { DiaryScreen } from './components/DiaryScreen';
+import { RecordsScreen } from './components/RecordsScreen';
 import { Header } from './components/Header';
 import { MoraleModal } from './components/MoraleModal';
 import { SettingsScreen } from './components/SettingsScreen';
@@ -14,8 +14,8 @@ import { SummaryModal } from './components/SummaryModal';
 import { TodayScreen } from './components/TodayScreen';
 import { TownScreen } from './components/TownScreen';
 
-type Tab = 'today' | 'diary' | 'town' | 'settings';
-const TABS: Array<[Tab, string]> = [['today', '今日'], ['diary', '日記'], ['town', '街'], ['settings', '設定']];
+type Tab = 'today' | 'records' | 'town' | 'settings';
+const TABS: Array<[Tab, string]> = [['today', '今日'], ['records', '記録'], ['town', '街'], ['settings', '設定']];
 
 export function App() {
   const game = useGame();
@@ -94,7 +94,7 @@ export function App() {
       <Header sim={sim} stage={stage} onMoraleClick={() => setMoraleOpen(true)} />
       <main className="app-main">
         {tab === 'today' && <TodayScreen save={save} sim={sim} today={today} dispatch={dispatch} newId={game.newId} onGoSettings={() => setTab('settings')} />}
-        {tab === 'diary' && <DiaryScreen save={save} today={today} onEdit={() => setTab('today')} />}
+        {tab === 'records' && <RecordsScreen save={save} sim={sim} today={today} dispatch={dispatch} onEdit={() => setTab('today')} />}
         {tab === 'town' && <TownScreen save={save} sim={sim} today={today} stage={stage} dispatch={dispatch} newId={game.newId} />}
         {tab === 'settings' && <SettingsScreen game={game} save={save} today={today} notify={notify} />}
       </main>

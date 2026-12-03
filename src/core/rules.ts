@@ -22,6 +22,26 @@ export const MORALE_SOFT_CAP = 80;
 /** これ未満の日に 100% 達成すると復興ボーナス */
 export const RECOVERY_THRESHOLD = 40;
 export const RECOVERY_BONUS = 5;
+
+// ---- v0.15 やる気の立て直し（MORALE_RULES_V2：数え始める日から） ----
+/** やる気が RECOVERY_THRESHOLD 未満の日は、達成度で下がる量が半分・上がる量が1.5倍 */
+export const LOW_MORALE_LOSS_FACTOR = 0.5;
+export const LOW_MORALE_GAIN_FACTOR = 1.5;
+/** やる気が低い日に、予定の目標を全部「最低ライン以上」でやると復興ボーナス（全部理想なら RECOVERY_BONUS） */
+export const RECOVERY_MIN_BONUS = 3;
+/** やる気が低い日に、活動した日がこの日数続くごとにボーナス */
+export const STREAK_BONUS_DAYS = 3;
+export const STREAK_BONUS = 5;
+
+// ---- 療養日（体調不良） ----
+/** 何日前までさかのぼって療養日にできるか */
+export const SICK_RETRO_DAYS = 14;
+/** 直近30日のうち療養日にできる日数 */
+export const SICK_MAX_IN_30 = 14;
+/** 療養が明けてから、やる気が下がらない日数 */
+export const RECOVERING_DAYS = 3;
+/** 療養が明けた日に住民がお見舞いに来て、やる気 + */
+export const VISIT_BONUS = 5;
 /** 週N回目標の精算：(達成率 − 0.5) × この値 */
 export const WEEKLY_FACTOR = 12;
 

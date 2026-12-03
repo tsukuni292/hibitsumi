@@ -15,7 +15,7 @@ interface Props {
 }
 
 const MOOD_LABEL = { happy: '元気', neutral: 'ふつう', sad: 'しょんぼり' } as const;
-const KIND_LABEL: Record<DayKind, string> = { normal: '', rest: '休養日', none: '予定なし', absent: 'おやすみ中' };
+const KIND_LABEL: Record<DayKind, string> = { normal: '', rest: '休養日', none: '予定なし', absent: 'おやすみ中', sick: '療養日' };
 
 export function MoraleModal({ save, sim, today, onClose }: Props) {
   // 「今の記録のまま今日を終えたら」を、明日を今日として計算し直して求める
@@ -86,7 +86,10 @@ export function MoraleModal({ save, sim, today, onClose }: Props) {
           </table>
           <ul className="rule-list">
             <li>やる気が{R.MORALE_SOFT_CAP}を超えると、上がる量は半分になります。</li>
-            <li>やる気が{R.RECOVERY_THRESHOLD}未満の日に100%達成すると、復興ボーナス +{R.RECOVERY_BONUS}。</li>
+            <li>やる気が{R.RECOVERY_THRESHOLD}未満のときは、住民が支えてくれます：下がる量は半分、上がる量は1.5倍。</li>
+            <li>やる気が{R.RECOVERY_THRESHOLD}未満の日に、予定の目標を全部「最低ライン以上」でやると復興ボーナス +{R.RECOVERY_MIN_BONUS}（全部理想なら +{R.RECOVERY_BONUS}）。</li>
+            <li>やる気が{R.RECOVERY_THRESHOLD}未満のとき、何か1つでもやった日が{R.STREAK_BONUS_DAYS}日続くごとに +{R.STREAK_BONUS}。</li>
+            <li>体調が悪い日は「療養日」に（{R.SICK_RETRO_DAYS}日前までさかのぼれる）。やる気・さびれ・課題の期限切れの罰なし。療養が明けた日は住民のお見舞いで +{R.VISIT_BONUS}、明けてから{R.RECOVERING_DAYS}日間はやる気が下がりません。</li>
             <li>週N回の目標は、日曜の終わりに集計します（達成率に応じて {signed(-0.5 * R.WEEKLY_FACTOR)}〜{signed(0.5 * R.WEEKLY_FACTOR)}）。</li>
             <li>課題の期限を守れないと、1件ごとに必ず −{R.ASSIGNMENT_OVERDUE_PENALTY}（休養日でも）。</li>
             <li>休養日と、予定の目標がない日は、達成度による増減なし。長く休んだときは、罰は{R.ABSENCE_CAP_DAYS}日分で止まります。</li>

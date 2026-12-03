@@ -18,7 +18,30 @@ export type DayKind =
   /** 予定の目標がない日（判定なし） */
   | 'none'
   /** 長期間チェックがなく、罰を止めている日 */
-  | 'absent';
+  | 'absent'
+  /** 療養日（体調不良。判定・罰なし） */
+  | 'sick';
+
+/** 入出金の内訳（コイン） */
+export interface Ledger {
+  income: { goals: number; todo: number; assignment: number; request: number; tax: number };
+  spend: { upgrade: number; facility: number; gift: number; terrain: number; event: number };
+}
+
+export const emptyLedger = (): Ledger => ({
+  income: { goals: 0, todo: 0, assignment: 0, request: 0, tax: 0 },
+  spend: { upgrade: 0, facility: 0, gift: 0, terrain: 0, event: 0 },
+});
+
+/** やる気のボーナス（その日に付いたもの） */
+export interface MoraleBonus {
+  /** 復興ボーナス（やる気が低い日に全部最低ライン以上・全部理想） */
+  recovery: number;
+  /** 活動が続いたボーナス（やる気が低いとき3日ごと） */
+  streak: number;
+  /** 療養明けのお見舞い */
+  visit: number;
+}
 
 export interface WeeklySettlement {
   goalId: string;
@@ -56,6 +79,11 @@ export interface DayResult {
   movedOut: number;
   /** お願いをかなえたか（お願いがなかった日は null） */
   requestDone: boolean | null;
+  /** 入出金の内訳 */
+  ledger: Ledger;
+  bonus: MoraleBonus;
+  /** 療養明けで、やる気が下がらない日か */
+  recovering: boolean;
 }
 
 /** none＝神社なし、tomorrow＝建てたばかりで明日から、ready＝使える、recharging＝使ったあとの休み中 */
@@ -118,6 +146,10 @@ export interface SimResult {
   affinity: Record<number, number>;
   /** 今日のお願いと、その進み具合 */
   request: (DailyRequest & { progress: number; done: boolean }) | null;
+  /** 今日の入出金（税収は明日の朝に入るので含まない） */
+  todayLedger: Ledger;
+  /** 今日が療養明けで、やる気が下がらない日か */
+  recoveringToday: boolean;
 }
 
 export interface Population {
@@ -134,9 +166,20 @@ export interface Population {
   away: number;
 }
 
+const sickSets = new WeakMap<readonly GameDate[], Set<GameDate>>();
+/** 療養日の集合（同じ配列なら作り直さない） */
+export function sickSet(save: SaveData): ReadonlySet<GameDate> {
+  let set = sickSets.get(save.sickDays);
+  if (!set) {
+    set = new Set(save.sickDays);
+    sickSets.set(save.sickDays, set);
+  }
+  return set;
+}
+
 /** その日の達成度。日記の目標は本文の文字数から決まる */
 export function checkOn(save: SaveData, rest: ReadonlySet<GameDate>, goal: Goal, date: GameDate): CheckLevel | null {
-  if (rest.has(date)) return null;
+  if (rest.has(date) || sickSet(save).has(date)) return null;
   if (!isCheckable(goal, date)) return null;
   if (goal.type === 'diary') return R.diaryLevel(save.diary[date], idealCharsOn(goal, date));
   return save.checks[date]?.[goal.id] ?? null;
@@ -292,15 +335,27 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
     collapsed.push(goalId);
   };
 
+  // 療養日
+  const sick = sickSet(save);
+  /** 療養明けの何日目か（直前の療養日の翌日が1）。RECOVERING_DAYS より後・療養日当日は 0 */
+  const afterSick = (date: GameDate): number => {
+    if (sick.has(date)) return 0;
+    for (let k = 1; k <= R.RECOVERING_DAYS; k++) if (sick.has(addDays(date, -k))) return k;
+    return 0;
+  };
+  /** 活動した日の続き（やる気が低いときのボーナス用。休養日・療養日・予定なしの日は途切れも増えもしない） */
+  let activeRun = 0;
+
   /**
    * 建て替え・施設の購入を反映する（その日の判定より前に行う）。戻り値は使ったコインとやる気。
    * 建て替えの可否は「その日の始まりにさびれていたか」で決める。さびれていた建物は、その日に担当目標を
    * 達成していなければ無効（チェック→建て替え→チェックを外す、の抜け道を防ぐ）。
    * その日の未達で後からさびれても、建て替えは取り消さない。
    */
-  const applySpending = (date: GameDate): { coins: number; morale: number } => {
+  const applySpending = (date: GameDate, ledger: Ledger): { coins: number; morale: number } => {
     let spentCoins = 0;
     let spentMorale = 0;
+    const sp = ledger.spend;
     for (const u of upgrades.get(date) ?? []) {
       const goal = goalById.get(u.goalId);
       if (!goal) continue;
@@ -310,28 +365,38 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
       if (st.misses >= R.FADE_AFTER_MISSES && !achievedOn(save, rest, goal, date)) continue;
       st.level += 1;
       spentCoins += cost;
+      sp.upgrade += cost;
     }
     for (const p of purchases.get(date) ?? []) {
       const def = R.FACILITIES[p.kind];
       if (!def || facilities[p.kind] >= def.max) continue;
       facilities[p.kind] += 1;
       spentCoins += def.coins;
+      sp.facility += def.coins;
       spentMorale += def.morale;
     }
     // 住民への贈り物：費用と好感度
     for (const g of giftsByDate.get(date) ?? []) {
       spentCoins += GIFTS[g.kind].coins;
+      sp.gift += GIFTS[g.kind].coins;
       addAffinity(g.resident, giftAffinity(g.kind, g.resident));
     }
     // 地形：置いたマスの費用（消すのは無料）
-    for (const e of terrainByDate.get(date) ?? []) if (e.kind !== null) spentCoins += TERRAIN[e.kind].coins;
+    for (const e of terrainByDate.get(date) ?? []) {
+      if (e.kind === null) continue;
+      spentCoins += TERRAIN[e.kind].coins;
+      sp.terrain += TERRAIN[e.kind].coins;
+    }
     // 季節の行事：費用と、その場で効く分（お花見・餅つきのやる気）
     let gainedMorale = 0;
     for (const e of eventsOn.get(date) ?? []) {
       spentCoins += EVENTS[e.kind].coins;
+      sp.event += EVENTS[e.kind].coins;
       if (e.kind === 'hanami') gainedMorale += HANAMI_MORALE;
       if (e.kind === 'mochitsuki') gainedMorale += MOCHITSUKI_MORALE;
     }
+    // 療養明けの日：住民のお見舞い
+    if (afterSick(date) === 1) gainedMorale += R.VISIT_BONUS;
     coins -= spentCoins;
     morale = Math.min(R.MORALE_MAX, Math.max(R.MORALE_MIN, R.round2(morale - spentMorale + gainedMorale)));
     return { coins: spentCoins, morale: spentMorale };
@@ -362,7 +427,7 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
    * 休養日はお願いなし。かなえられないお願い（日記の目標がないのに日記など）は出さない
    */
   const requestOn = (date: GameDate, residents: number): (DailyRequest & { progress: number; done: boolean }) | null => {
-    if (rest.has(date)) return null;
+    if (rest.has(date) || sick.has(date)) return null;
     const scheduled = goals.filter(g => isScheduledDaily(g, date));
     const checkGoals = scheduled.filter(g => g.type === 'check');
     const diaryGoal = scheduled.find(g => g.type === 'diary');
@@ -399,6 +464,11 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
     const dayStartMorale = morale;
     const fadedBefore = fadedSet(date);
     const isRest = rest.has(date);
+    const isSick = sick.has(date);
+    const v2 = date >= save.moraleRulesFrom;
+    const recovering = afterSick(date) > 0;
+    const ledger = emptyLedger();
+    const bonus: MoraleBonus = { recovery: 0, streak: 0, visit: afterSick(date) === 1 ? R.VISIT_BONUS : 0 };
     const collapsed: string[] = [];
     const prot: string[] = [];
 
@@ -406,7 +476,7 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
     const walkersAtStart = Math.min(R.MAX_WALKING_RESIDENTS, populationOf(grossPopulation(date), date >= save.taxFrom ? away : 0).total);
 
     // 0. 建設・施設（その日の始まりの状態で判定。今日の画面と同じく、やる気の消費は判定の前）
-    const spent = applySpending(date);
+    const spent = applySpending(date, ledger);
     const before = morale;
 
     // 1. 報酬（目標・日記・ToDo）
@@ -421,10 +491,13 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
         if (isWeeklyOn(g, date)) b(g.id).misses = 0;
       }
     }
+    ledger.income.goals = earned;
     const todoCoins = todoCoinsOn(date);
     earned += todoCoins;
+    ledger.income.todo = todoCoins;
     const asg = assignmentsOn(date);
     earned += asg.coins;
+    ledger.income.assignment = asg.coins;
     // 課題の完了も「その日の活動」。期限内に完了すれば、担当の建物の連続未達は0に戻る
     if (asg.any) anyCheck = true;
     for (const goalId of asg.onTimeGoals) b(goalId).misses = 0;
@@ -433,6 +506,7 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
     const req = date >= save.socialFrom ? requestOn(date, walkersAtStart) : null;
     if (req?.done) {
       earned += REQUEST_COINS;
+      ledger.income.request = REQUEST_COINS;
       addAffinity(req.resident, REQUEST_AFFINITY);
     }
     coins += earned;
@@ -445,7 +519,10 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
     let kind: DayKind;
     let score: number | null = null;
     let delta = 0;
-    if (isRest) {
+    const low = before < R.RECOVERY_THRESHOLD;
+    if (isSick) {
+      kind = 'sick';
+    } else if (isRest) {
       kind = 'rest';
     } else if (capped) {
       kind = 'absent';
@@ -456,19 +533,36 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
       } else {
         kind = 'normal';
         let pts = 0;
+        let allDone = true;
         for (const g of scheduled) {
           const c = checkOn(save, rest, g, date);
           pts += c ? R.POINTS[c] : 0;
           if (c) b(g.id).misses = 0;
-          else addMisses(g.id, 1, date, collapsed, prot);
+          else {
+            allDone = false;
+            addMisses(g.id, 1, date, collapsed, prot);
+          }
         }
         score = pts / scheduled.length;
-        delta += R.moraleDeltaForScore(score);
-        if (score === 1 && before < R.RECOVERY_THRESHOLD) delta += R.RECOVERY_BONUS;
+        let base = R.moraleDeltaForScore(score);
+        // やる気が低いときは、下がりにくく上がりやすく（v0.15 から）
+        if (v2 && low) base *= base < 0 ? R.LOW_MORALE_LOSS_FACTOR : R.LOW_MORALE_GAIN_FACTOR;
+        delta += base;
+        // 復興ボーナス：やる気が低い日に全部理想なら +5。v0.15 からは全部最低ライン以上でも +3
+        if (low && score === 1) bonus.recovery = R.RECOVERY_BONUS;
+        else if (v2 && low && allDone) bonus.recovery = R.RECOVERY_MIN_BONUS;
       }
     }
+    // 活動が続いたボーナス（v0.15 から）：やる気が低いとき、活動した日が3日続くごとに +5
+    if (kind === 'normal' || kind === 'none' || kind === 'absent') {
+      if (anyCheck) activeRun += 1;
+      else if (kind === 'normal') activeRun = 0;
+    }
+    if (v2 && low && anyCheck && kind !== 'sick' && activeRun > 0 && activeRun % R.STREAK_BONUS_DAYS === 0) bonus.streak = R.STREAK_BONUS;
+    delta += bonus.recovery + bonus.streak;
 
-    // 3. 週の締め（日曜）。休養日でも行う（週N回のNは減らさない）。長期不在中は行わない
+    // 3. 週の締め（日曜）。休養日でも行う（週N回のNは減らさない）。長期不在中は行わない。
+    //    療養日があった週は、その日数の分だけ回数を減らす（全部療養なら精算しない）
     const weekly: WeeklySettlement[] = [];
     if (isSunday(date) && !capped) {
       const monday = weekStart(date);
@@ -477,13 +571,17 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
         if (!isWeeklyOn(g, monday) || !isWeeklyOn(g, date)) continue;
         const f = frequencyOn(g, date);
         if (!f || f.kind !== 'weekly' || f.times < 1) continue;
-        const count = dateRange(monday, date).filter(d => checkOn(save, rest, g, d) !== null).length;
-        const r = Math.min(1, count / f.times);
+        const week = dateRange(monday, date);
+        const sickInWeek = week.filter(d => sick.has(d)).length;
+        const times = Math.ceil((f.times * (7 - sickInWeek)) / 7);
+        if (times <= 0) continue;
+        const count = week.filter(d => checkOn(save, rest, g, d) !== null).length;
+        const r = Math.min(1, count / times);
         const d = (r - 0.5) * R.WEEKLY_FACTOR;
         delta += d;
-        weekly.push({ goalId: g.id, count, times: f.times, delta: R.round2(d) });
+        weekly.push({ goalId: g.id, count, times, delta: R.round2(d) });
         // 1週間まったく達成できなければ N 回分の未達
-        if (count === 0) addMisses(g.id, f.times, date, collapsed, prot);
+        if (count === 0) addMisses(g.id, times, date, collapsed, prot);
       }
     }
 
@@ -495,21 +593,26 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
         // 締切の日に「課題があるときだけ」でない目標の課題は、罰の対象にしない（コインの対象にもならないため）
         if (!goal || !isAssignmentGoalOn(goal, date)) continue;
         if (a.doneOn !== null && a.doneOn <= a.due) continue;
+        // 療養日が締切の課題は、罰にしない
+        if (isSick) continue;
         addMisses(a.goalId, 1, date, collapsed, prot);
         overdue.push(a.id);
       }
     }
 
-    if (!anyCheck && (((kind === 'normal' || weekly.length > 0) && !isRest) || overdue.length > 0)) absentPenalties += 1;
+    if (!isSick && !anyCheck && (((kind === 'normal' || weekly.length > 0) && !isRest) || overdue.length > 0)) absentPenalties += 1;
 
     if (delta < 0 && effective('bathhouse', date)) delta *= R.BATHHOUSE_PENALTY_FACTOR;
     if (delta > 0 && before > R.MORALE_SOFT_CAP) delta /= 2;
     // 課題の期限切れは、達成度による増減とは別に「1件ごとに必ず −3」（半分にしたり上限で打ち消したりしない）
+    // 療養日・療養明けの日は、やる気が下がらない（上がる分はそのまま）
+    const noLoss = isSick || recovering;
+    if (noLoss && delta < 0) delta = 0;
     const afterDaily = Math.min(R.MORALE_MAX, Math.max(R.MORALE_MIN, R.round2(before + delta)));
-    morale = Math.max(R.MORALE_MIN, R.round2(afterDaily - overdue.length * R.ASSIGNMENT_OVERDUE_PENALTY));
+    morale = noLoss ? afterDaily : Math.max(R.MORALE_MIN, R.round2(afterDaily - overdue.length * R.ASSIGNMENT_OVERDUE_PENALTY));
 
     // 5. 連続記録（休養日と「予定なし・チェックなし」の日は途切れも増えもしない）
-    if (!isRest) {
+    if (!isRest && !isSick) {
       if (anyCheck) streak += 1;
       else if (kind !== 'none') streak = 0;
     }
@@ -523,7 +626,9 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
     if (date >= save.taxFrom) {
       const mood = R.moodForMorale(morale);
       const prev = populationOf(gross, away).away;
-      if (mood === 'sad') away = prev + 1;
+      // 療養日は、引っ越しも戻りもない
+      if (isSick) away = prev;
+      else if (mood === 'sad') away = prev + 1;
       else if (mood === 'happy') away = Math.max(0, prev - 1);
       else away = prev;
       // 餅つきの日は、引っ越した住民が全員戻る
@@ -532,6 +637,7 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
       away = populationOf(gross, away).away;
       if (anyCheck) tax = (taxFor(populationOf(gross, away).total) + farmTax()) * (effectOn('matsuri', date) ? MATSURI_TAX_FACTOR : 1);
       coins += tax;
+      ledger.income.tax = tax;
     }
     const population = populationOf(gross, away).total;
     // その日に置いた地形は、翌日から田畑の税収に数える
@@ -559,11 +665,15 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
       tax,
       movedOut,
       requestDone: req ? req.done : null,
+      ledger,
+      bonus,
+      recovering,
     });
   }
 
   // 今日（まだ確定していない）：コイン・建設・やる気の消費だけ反映し、達成による増減は明日
   let todayCoins = 0;
+  const todayLedger = emptyLedger();
   let requestToday: (DailyRequest & { progress: number; done: boolean }) | null = null;
   let anyToday = false;
   let todoRewardsLeft = R.TODO_DAILY_CAP;
@@ -576,21 +686,25 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
         anyToday = true;
       }
     }
+    todayLedger.income.goals = todayCoins;
+    todayLedger.income.todo = todoCoinsOn(today);
     todayCoins += todoCoinsOn(today);
     applyTalks(today);
     const walkersToday = Math.min(R.MAX_WALKING_RESIDENTS, populationOf(grossPopulation(today), today >= save.taxFrom ? away : 0).total);
     requestToday = today >= save.socialFrom ? requestOn(today, walkersToday) : null;
     if (requestToday?.done) {
       todayCoins += REQUEST_COINS;
+      todayLedger.income.request = REQUEST_COINS;
       addAffinity(requestToday.resident, REQUEST_AFFINITY);
     }
     todoRewardsLeft = Math.max(0, R.TODO_DAILY_CAP - (todosDone.get(today) ?? []).length);
     const asg = assignmentsOn(today);
     todayCoins += asg.coins;
+    todayLedger.income.assignment = asg.coins;
     if (asg.any) anyToday = true;
     assignmentRewardsLeft = Math.max(0, R.ASSIGNMENT_DAILY_CAP - asg.onTimeCount);
     coins += todayCoins;
-    applySpending(today);
+    applySpending(today, todayLedger);
   }
 
   // 今日の人口：今日の建設まで反映。活動した日の積み重ねは、今日活動していれば今日の分も数える
@@ -628,6 +742,8 @@ export function simulate(save: SaveData, today: GameDate): SimResult {
     affinity,
     request: requestToday,
     events: validEvents,
+    todayLedger,
+    recoveringToday: afterSick(today) > 0,
     activeToday,
   };
 }
@@ -685,6 +801,10 @@ export interface PeriodSummary {
   movedOut: number;
   /** かなえたお願いの数 */
   requestsDone: number;
+  /** 期間中のやる気のボーナスの合計 */
+  bonus: MoraleBonus;
+  /** 期間中の療養日の数 */
+  sickDays: number;
   newlyFaded: string[];
   recovered: string[];
   collapsed: string[];
@@ -720,6 +840,12 @@ export function summarizeSince(sim: SimResult, after: GameDate | null): PeriodSu
     tax: list.reduce((a, d) => a + d.tax, 0),
     movedOut: list.reduce((a, d) => a + d.movedOut, 0),
     requestsDone: list.filter(d => d.requestDone === true).length,
+    bonus: {
+      recovery: list.reduce((a, d) => a + d.bonus.recovery, 0),
+      streak: list.reduce((a, d) => a + d.bonus.streak, 0),
+      visit: list.reduce((a, d) => a + d.bonus.visit, 0),
+    },
+    sickDays: list.filter(d => d.kind === 'sick').length,
     newlyFaded: faded,
     recovered,
     collapsed: unique(list.flatMap(d => d.collapsed)),
